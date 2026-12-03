@@ -1,0 +1,122 @@
+{
+  "dataset_source": "NASA C-MAPSS FD001 (Manual Benchmark)",
+  "total_rows": 33727,
+  "total_machines": 200,
+  "train_machines": 160,
+  "test_machines": 40,
+  "num_features": 28,
+  "positive_class_pct": 8.0,
+  "classifiers": [
+    {
+      "model": "Random Forest",
+      "accuracy": 94.48,
+      "precision": 59.37,
+      "recall": 96.34,
+      "f1_score": 73.46,
+      "roc_auc": 99.12,
+      "confusion_matrix": [
+        [
+          5984,
+          360
+        ],
+        [
+          20,
+          526
+        ]
+      ]
+    },
+    {
+      "model": "XGBoost",
+      "accuracy": 95.88,
+      "precision": 67.28,
+      "recall": 93.41,
+      "f1_score": 78.22,
+      "roc_auc": 99.17,
+      "confusion_matrix": [
+        [
+          6096,
+          248
+        ],
+        [
+          36,
+          510
+        ]
+      ]
+    },
+    {
+      "model": "PyTorch LSTM",
+      "accuracy": 97.39,
+      "precision": 80.2,
+      "recall": 89.01,
+      "f1_score": 84.38,
+      "roc_auc": 99.44,
+      "confusion_matrix": [
+        [
+          6224,
+          120
+        ],
+        [
+          60,
+          486
+        ]
+      ]
+    }
+  ],
+  "rul_regression": {
+    "model": "Random Forest Regressor",
+    "mae_hours": 34.41,
+    "rmse_hours": 49.23
+  },
+  "isolation_forest": {
+    "clean_samples": 400,
+    "injected_anomalies": 120,
+    "accuracy": 90.38,
+    "precision": 70.59,
+    "recall": 100.0,
+    "f1_score": 82.76,
+    "confusion_matrix": [
+      [
+        350,
+        50
+      ],
+      [
+        0,
+        120
+      ]
+    ]
+  },
+  "top_features": [
+    {
+      "feature": "temperature_roll_mean",
+      "importance_pct": 17.97
+    },
+    {
+      "feature": "pressure_roll_max",
+      "importance_pct": 15.48
+    },
+    {
+      "feature": "temperature_roll_max",
+      "importance_pct": 12.03
+    },
+    {
+      "feature": "pressure_roll_mean",
+      "importance_pct": 10.3
+    },
+    {
+      "feature": "temperature",
+      "importance_pct": 7.25
+    },
+    {
+      "feature": "pressure",
+      "importance_pct": 7.13
+    },
+    {
+      "feature": "vibration_roll_mean",
+      "importance_pct": 6.19
+    },
+    {
+      "feature": "vibration_roll_max",
+      "importance_pct": 6.0
+    }
+  ]
+}

@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PredicOps AI — Predictive Maintenance</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .glass {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 9999px; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex overflow-hidden font-sans antialiased">
+
+    <aside class="w-80 glass flex flex-col p-5 z-10 shrink-0 border-r border-slate-800/80">
+        <div class="border-b border-slate-800 pb-4 mb-4">
+            <div class="flex items-center justify-between gap-2">
+                <h1 class="text-xl font-bold tracking-tight text-blue-400">PredicOps AI</h1>
+                <span id="liveIndicator" class="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-semibold uppercase tracking-wider">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    Live
+                </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-1">Industrial Predictive Maintenance</p>
+        </div>
+
+        <div class="flex items-center justify-between mb-2.5">
+            <span class="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Virtual Factory Floor</span>
+            <span class="text-[11px] text-slate-500 font-medium" id="machineCountLabel">6 Units</span>
+        </div>
+
+        <div class="space-y-2.5 flex-1 overflow-y-auto pr-1" id="machineSidebarList">
+            <div class="text-xs text-slate-500 p-3">Connecting to telemetry stream...</div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 mt-4 space-y-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-200">Fleet Health Summary</span>
+                <button onclick="toggleStream()" id="streamToggleBtn" class="text-[11px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                    Pause
+                </button>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="rounded-lg bg-emerald-500/10 border border-emerald-500/20 py-1.5 px-1">
+                    <div class="text-sm font-bold text-emerald-400" id="countHealthy">0</div>
+                    <div class="text-[10px] text-slate-400">Healthy</div>
+                </div>
+                <div class="rounded-lg bg-amber-500/10 border border-amber-500/20 py-1.5 px-1">
+                    <div class="text-sm font-bold text-amber-400" id="countWarning">0</div>
+                    <div class="text-[10px] text-slate-400">Warning</div>
+                </div>
+                <div class="rounded-lg bg-red-500/10 border border-red-500/20 py-1.5 px-1">
+                    <div class="text-sm font-bold text-red-400" id="countCritical">0</div>
+                    <div class="text-[10px] text-slate-400">Critical</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="flex-1 p-6 overflow-y-auto space-y-5">
+        <header class="flex flex-wrap justify-between items-center gap-4">
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <h2 class="text-2xl font-bold tracking-tight text-white truncate" id="machineTitle">Loading machine...</h2>
+                    <span id="statusBadge" class="text-xs px-3 py-1 rounded-full font-semibold bg-slate-800 border border-slate-700 text-slate-300">--</span>
+                    <span id="sourceBadge" class="text-xs px-2.5 py-1 rounded-full font-medium bg-blue-500/15 border border-blue-500/35 text-blue-300">SOURCE: --</span>
+                </div>
+                <p class="text-slate-400 text-xs mt-1" id="machineSubtitle">Real-time multi-sensor diagnostics and remaining useful life estimation</p>
+            </div>
+
+            <div class="flex items-center gap-3 shrink-0">
+                <div class="glass px-4 py-2.5 rounded-xl text-right min-w-[165px]">
+                    <div class="text-[11px] text-slate-400 uppercase tracking-wide">Failure Risk</div>
+                    <div class="text-2xl font-bold text-slate-100 leading-tight mt-0.5" id="failProbVal">--%</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5" id="modelSplitVal">RF: --% | XGB: --% | LSTM: --%</div>
+                </div>
+                <div class="glass px-4 py-2.5 rounded-xl text-right min-w-[140px]">
+                    <div class="text-[11px] text-slate-400 uppercase tracking-wide">Predicted RUL</div>
+                    <div class="text-2xl font-bold text-sky-400 leading-tight mt-0.5" id="rulVal">-- hrs</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Remaining Useful Life</div>
+                </div>
+            </div>
+        </header>
+
+        <nav class="flex flex-wrap gap-2 border-b border-slate-800 pb-3">
+            <button onclick="switchTab('live')" id="tab-live" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition">Live Telemetry</button>
+            <button onclick="switchTab('history')" id="tab-history" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 hover:bg-slate-800 transition">History &amp; Trends</button>
+            <button onclick="switchTab('models')" id="tab-models" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 hover:bg-slate-800 transition">Model Evaluation</button>
+            <button onclick="switchTab('alerts')" id="tab-alerts" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 hover:bg-slate-800 transition">Alert Log &amp; IoT Ingest</button>
+        </nav>
+
+        <section id="panel-live" class="space-y-5">
+            <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Temperature</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valTemp">--</span>
+                        <span class="text-xs text-slate-400 font-medium">°C</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5 truncate" id="featTemp">Mean: -- | RoC: --</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Vibration</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valVib">--</span>
+                        <span class="text-xs text-slate-400 font-medium">mm/s</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5 truncate" id="featVib">Peak: -- mm/s</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Pressure</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valPress">--</span>
+                        <span class="text-xs text-slate-400 font-medium">PSI</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5">Nominal: 115 PSI</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Rotational Speed</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valRpm">--</span>
+                        <span class="text-xs text-slate-400 font-medium">RPM</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5">Target: 3200 RPM</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Supply Voltage</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valVolt">--</span>
+                        <span class="text-xs text-slate-400 font-medium">V</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5">Line: 230 V</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-slate-400 text-xs font-medium">Operating Hours</div>
+                    <div class="mt-1.5 flex items-baseline gap-1 whitespace-nowrap">
+                        <span class="text-2xl font-bold text-white" id="valHours">--</span>
+                        <span class="text-xs text-slate-400 font-medium">h</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400 mt-1.5 truncate" id="anomScore">Anomaly Score: --</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="glass p-5 rounded-xl">
+                    <div class="flex justify-between items-center mb-3 gap-2">
+                        <h3 class="font-semibold text-sm text-slate-100">Real-Time Temperature &amp; Vibration Stream</h3>
+                        <span class="text-[11px] bg-blue-500/15 text-blue-300 border border-blue-500/30 px-2.5 py-0.5 rounded-full">Sliding Window</span>
+                    </div>
+                    <div class="h-64"><canvas id="streamChart"></canvas></div>
+                </div>
+                <div class="glass p-5 rounded-xl">
+                    <div class="flex justify-between items-center mb-3 gap-2">
+                        <h3 class="font-semibold text-sm text-slate-100">Isolation Forest Anomaly Map</h3>
+                        <span class="text-[11px] bg-purple-500/15 text-purple-300 border border-purple-500/30 px-2.5 py-0.5 rounded-full">Unsupervised</span>
+                    </div>
+                    <div class="h-64"><canvas id="scatterChart"></canvas></div>
+                </div>
+            </div>
+
+            <div id="recCard" class="glass p-5 rounded-xl border border-slate-700/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 transition-colors">
+                <div class="flex-1 min-w-0">
+                    <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Maintenance Recommendation</div>
+                    <div class="text-sm sm:text-base font-medium text-slate-100 mt-1 leading-relaxed" id="recText">Initializing telemetry stream...</div>
+                </div>
+                <div class="flex items-center gap-4 shrink-0">
+                    <button onclick="performMaintenance()" id="maintBtn" class="hidden px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition shadow-sm">
+                        Perform Maintenance
+                    </button>
+                    <div class="sm:text-right sm:pl-5 sm:border-l border-slate-800">
+                        <div class="text-[11px] text-slate-400 uppercase tracking-wide">Anomaly Status</div>
+                        <div class="text-sm font-bold mt-1" id="anomFlag">NORMAL</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="panel-history" class="hidden space-y-5">
+            <div class="glass p-5 rounded-xl">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                    <div>
+                        <h3 class="font-semibold text-base text-white">Historical Degradation &amp; RUL Trend</h3>
+                        <p class="text-xs text-slate-400">Recorded sensor and failure risk timeline for the selected unit</p>
+                    </div>
+                    <button onclick="loadHistory()" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold transition">Refresh History</button>
+                </div>
+                <div class="h-80"><canvas id="historyChart"></canvas></div>
+            </div>
+        </section>
+
+        <section id="panel-models" class="hidden space-y-5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="evalSummaryCards"></div>
+
+            <div class="glass p-5 rounded-xl overflow-x-auto">
+                <h3 class="font-semibold text-base text-white mb-1">Classifier Performance Benchmark</h3>
+                <p class="text-xs text-slate-400 mb-4" id="datasetMetaText">Loading model evaluation summary...</p>
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-700 text-slate-400 uppercase">
+                            <th class="py-2.5 px-3">Model Architecture</th>
+                            <th class="py-2.5 px-3">Accuracy</th>
+                            <th class="py-2.5 px-3">Precision</th>
+                            <th class="py-2.5 px-3">Recall</th>
+                            <th class="py-2.5 px-3">F1-Score</th>
+                            <th class="py-2.5 px-3">ROC-AUC</th>
+                            <th class="py-2.5 px-3">Confusion Matrix [TN, FP / FN, TP]</th>
+                        </tr>
+                    </thead>
+                    <tbody id="metricsTableBody" class="divide-y divide-slate-800"></tbody>
+                </table>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div class="glass p-4 rounded-xl">
+                    <h4 class="text-xs font-semibold text-slate-200 mb-2.5">Model Comparison Chart</h4>
+                    <img src="/plots/model_comparison.png" alt="Model Comparison Chart" class="rounded-lg w-full border border-slate-800">
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <h4 class="text-xs font-semibold text-slate-200 mb-2.5">Remaining Useful Life (RUL) Regression</h4>
+                    <img src="/plots/rul_actual_vs_predicted.png" alt="RUL Actual vs Predicted" class="rounded-lg w-full border border-slate-800">
+                </div>
+            </div>
+        </section>
+
+        <section id="panel-alerts" class="hidden space-y-5">
+            <div class="glass p-5 rounded-xl">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+                    <div>
+                        <h3 class="font-semibold text-base text-white">Maintenance &amp; Warning Alert Log</h3>
+                        <p class="text-xs text-slate-400">Logged warning and critical machine events with 5-minute alert deduplication</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span id="alertsUpdatedAt" class="text-[11px] text-slate-400"></span>
+                        <button onclick="loadAlerts()" id="refreshAlertsBtn" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold transition">Refresh Alerts</button>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-700 text-slate-400 uppercase">
+                                <th class="py-2.5 px-3">Timestamp (IST)</th>
+                                <th class="py-2.5 px-3">Severity</th>
+                                <th class="py-2.5 px-3">Machine</th>
+                                <th class="py-2.5 px-3">Fail Risk</th>
+                                <th class="py-2.5 px-3">Pred RUL</th>
+                                <th class="py-2.5 px-3">Notification</th>
+                                <th class="py-2.5 px-3">Recommendation</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alertsTableBody" class="divide-y divide-slate-800"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="glass p-5 rounded-xl space-y-3">
+                <div class="flex flex-wrap justify-between items-center gap-3">
+                    <div>
+                        <h3 class="font-semibold text-sm text-blue-300">Hardware &amp; Edge Sensor Integration</h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Send live JSON sensor packets from an ESP32, Raspberry Pi, or PLC gateway to switch any machine into hardware telemetry mode:</p>
+                    </div>
+                    <button onclick="sendTestHardwarePacket()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition">
+                        Send Test Hardware Packet
+                    </button>
+                </div>
+                <pre class="bg-slate-900 p-3.5 rounded-lg text-xs text-emerald-300 overflow-x-auto border border-slate-800">curl -X POST http://127.0.0.1:5000/api/ingest -H "Content-Type: application/json" -d "{\"machine_id\":\"M1\",\"temperature\":92.4,\"vibration\":1.18,\"pressure\":131.0,\"rpm\":3480,\"voltage\":214.5,\"op_hours\":512.4}"</pre>
+                <div id="ingestFeedback" class="hidden text-xs px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"></div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let currentMachine = 'M3';
+        let isPaused = false;
+        let baselineLoaded = false;
+
+        Chart.defaults.color = '#94a3b8';
+        Chart.defaults.borderColor = 'rgba(148, 163, 184, 0.12)';
+
+        const streamChart = new Chart(document.getElementById('streamChart').getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: Array(20).fill(''),
+                datasets: [
+                    {
+                        label: 'Live Temp (°C)',
+                        data: Array(20).fill(null),
+                        borderColor: '#f87171',
+                        backgroundColor: 'rgba(248, 113, 113, 0.1)',
+                        yAxisID: 'yTemp',
+                        borderWidth: 2,
+                        pointRadius: 2.5,
+                        tension: 0.3
+                    },
+                    {
+                        label: 'Rolling Mean Temp (°C)',
+                        data: Array(20).fill(null),
+                        borderColor: '#60a5fa',
+                        borderDash: [5, 4],
+                        yAxisID: 'yTemp',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.3
+                    },
+                    {
+                        label: 'Vibration (mm/s)',
+                        data: Array(20).fill(null),
+                        borderColor: '#fbbf24',
+                        yAxisID: 'yVib',
+                        borderWidth: 2,
+                        pointRadius: 2.5,
+                        tension: 0.3
+                    }
+                ]
+            },
+            options: {
+                animation: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    yTemp: {
+                        type: 'linear',
+                        position: 'left',
+                        suggestedMin: 66,
+                        suggestedMax: 73,
+                        title: { display: true, text: 'Temp (°C)' }
+                    },
+                    yVib: {
+                        type: 'linear',
+                        position: 'right',
+                        min: 0,
+                        suggestedMax: 1.0,
+                        grid: { drawOnChartArea: false },
+                        title: { display: true, text: 'Vibration (mm/s)' }
+                    }
+                }
+            }
+        });
+
+        const scatterChart = new Chart(document.getElementById('scatterChart').getContext('2d'), {
+            type: 'scatter',
+            data: {
+                datasets: [
+                    { label: 'Healthy Baseline', data: [], backgroundColor: 'rgba(34, 197, 94, 0.42)', pointRadius: 4 },
+                    { label: 'Normal Reading', data: [], backgroundColor: '#3b82f6', pointRadius: 6 },
+                    { label: 'Detected Anomaly', data: [], backgroundColor: '#ef4444', pointRadius: 7 }
+                ]
+            },
+            options: {
+                animation: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { title: { display: true, text: 'Temperature (°C)' }, suggestedMin: 66, suggestedMax: 73 },
+                    y: { title: { display: true, text: 'Vibration (mm/s)' }, min: 0, suggestedMax: 1.1 }
+                }
+            }
+        });
+
+        const historyChart = new Chart(document.getElementById('historyChart').getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [
+                    { label: 'Failure Risk (%)', data: [], borderColor: '#ef4444', yAxisID: 'y', borderWidth: 2, pointRadius: 2, tension: 0.25 },
+                    { label: 'Predicted RUL (hrs)', data: [], borderColor: '#38bdf8', yAxisID: 'y1', borderWidth: 2, pointRadius: 2, tension: 0.25 },
+                    { label: 'Temperature (°C)', data: [], borderColor: '#f59e0b', yAxisID: 'y', borderDash: [3, 3], borderWidth: 1.8, pointRadius: 0, tension: 0.25 }
+                ]
+            },
+            options: {
+                animation: false,
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                scales: {
+                    y: { type: 'linear', position: 'left', min: 0, max: 110, title: { display: true, text: 'Risk (%) / Temp (°C)' } },
+                    y1: { type: 'linear', position: 'right', min: 0, grid: { drawOnChartArea: false }, title: { display: true, text: 'Predicted RUL (hrs)' } }
+                }
+            }
+        });
+
+        function formatFeatureName(rawName) {
+            return rawName
+                .replace(/_roll_mean$/, ' (Rolling Mean)')
+                .replace(/_roll_max$/, ' (Rolling Max)')
+                .replace(/_roll_std$/, ' (Rolling Std)')
+                .replace(/_roc$/, ' (Rate of Change)')
+                .replace(/_/g, ' ')
+                .replace(/\b\w/g, c => c.toUpperCase());
+        }
+
+        function getStatusStyle(status) {
+            if (status === 'CRITICAL') {
+                return {
+                    label: 'Critical',
+                    border: 'border-red-500',
+                    dot: 'bg-red-400',
+                    text: 'text-red-400',
+                    badge: 'bg-red-500/20 border-red-500 text-red-400',
+                    recBorder: 'border-red-500/40 bg-red-950/20'
+                };
+            }
+            if (status === 'WARNING') {
+                return {
+                    label: 'Warning',
+                    border: 'border-amber-500',
+                    dot: 'bg-amber-400',
+                    text: 'text-amber-400',
+                    badge: 'bg-amber-500/20 border-amber-500 text-amber-300',
+                    recBorder: 'border-amber-500/40 bg-amber-950/15'
+                };
+            }
+            return {
+                label: 'Healthy',
+                border: 'border-emerald-500',
+                dot: 'bg-emerald-400',
+                text: 'text-emerald-400',
+                badge: 'bg-emerald-500/20 border-emerald-500 text-emerald-300',
+                recBorder: 'border-slate-700/80'
+            };
+        }
+
+        function renderSidebar(overview) {
+            const container = document.getElementById('machineSidebarList');
+            const ids = Object.keys(overview);
+            document.getElementById('machineCountLabel').innerText = `${ids.length} Units`;
+
+            let healthy = 0, warning = 0, critical = 0;
+            container.innerHTML = ids.map(id => {
+                const ov = overview[id];
+                const st = getStatusStyle(ov.status);
+                if (ov.status === 'HEALTHY') healthy++;
+                else if (ov.status === 'WARNING') warning++;
+                else critical++;
+
+                const isSelected = id === currentMachine;
+                const activeCls = isSelected
+                    ? 'bg-slate-800/95 ring-1 ring-blue-500/60 shadow-lg shadow-blue-950/30'
+                    : 'bg-slate-900/75 hover:bg-slate-800/70';
+
+                const srcBadge = ov.source_type === 'hardware'
+                    ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">LIVE IOT</span>'
+                    : (ov.source_type === 'dataset'
+                        ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">DATASET</span>'
+                        : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">SIM</span>');
+
+                return `
+                    <button onclick="switchMachine('${id}')" id="btn-${id}" class="w-full text-left p-3 rounded-xl border-l-4 ${st.border} ${activeCls} transition">
+                        <div class="flex justify-between items-center gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="w-2 h-2 rounded-full ${st.dot} shrink-0"></span>
+                                <span class="font-semibold text-sm text-slate-100 truncate">${ov.short_name || ov.name}</span>
+                            </div>
+                            ${srcBadge}
+                        </div>
+                        <div class="text-[11px] ${st.text} mt-1 font-medium">${st.label} — ${ov.failure_probability}% Risk | RUL ${ov.rul_hours}h</div>
+                    </button>
+                `;
+            }).join('');
+
+            document.getElementById('countHealthy').innerText = healthy;
+            document.getElementById('countWarning').innerText = warning;
+            document.getElementById('countCritical').innerText = critical;
+        }
+
+        function switchTab(tabName) {
+            ['live', 'history', 'models', 'alerts'].forEach(t => {
+                document.getElementById('panel-' + t).classList.toggle('hidden', t !== tabName);
+                const btn = document.getElementById('tab-' + t);
+                btn.className = t === tabName
+                    ? 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 text-white transition'
+                    : 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-slate-300 hover:bg-slate-800 transition';
+            });
+            if (tabName === 'history') loadHistory();
+            if (tabName === 'models') loadModelMetrics();
+            if (tabName === 'alerts') loadAlerts();
+        }
+
+        function switchMachine(mId) {
+            currentMachine = mId;
+            streamChart.data.labels = Array(20).fill('');
+            streamChart.data.datasets.forEach(ds => ds.data = Array(20).fill(null));
+            scatterChart.data.datasets[1].data = [];
+            scatterChart.data.datasets[2].data = [];
+            fetchTelemetry(true);
+            if (!document.getElementById('panel-history').classList.contains('hidden')) {
+                loadHistory();
+            }
+        }
+
+        function toggleStream() {
+            isPaused = !isPaused;
+            const btn = document.getElementById('streamToggleBtn');
+            const ind = document.getElementById('liveIndicator');
+            btn.innerText = isPaused ? 'Resume' : 'Pause';
+            if (isPaused) {
+                ind.className = 'inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 font-semibold uppercase tracking-wider';
+                ind.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Paused';
+            } else {
+                ind.className = 'inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-semibold uppercase tracking-wider';
+                ind.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>Live';
+                fetchTelemetry(true);
+            }
+        }
+
+        async function fetchTelemetry(force = false) {
+            if (isPaused && !force) return;
+            const res = await fetch(`/api/telemetry?machine=${encodeURIComponent(currentMachine)}`);
+            if (!res.ok) return;
+            const payload = await res.json();
+            const d = payload.active;
+
+            if (!baselineLoaded && Array.isArray(payload.baseline_points) && payload.baseline_points.length) {
+                scatterChart.data.datasets[0].data = payload.baseline_points;
+                baselineLoaded = true;
+            }
+
+            renderSidebar(payload.overview);
+
+            const st = getStatusStyle(d.status);
+            document.getElementById('machineTitle').innerText = d.machine_name;
+            document.getElementById('machineSubtitle').innerText = `${d.zone || 'Factory Floor'} • Real-time sensor analytics and remaining useful life`;
+
+            const badge = document.getElementById('statusBadge');
+            badge.innerText = d.status;
+            badge.className = `text-xs px-3 py-1 rounded-full font-semibold border ${st.badge}`;
+
+            const srcBadge = document.getElementById('sourceBadge');
+            srcBadge.innerText = `SOURCE: ${d.source_type.toUpperCase()}`;
+
+            const riskEl = document.getElementById('failProbVal');
+            riskEl.innerText = d.ai.failure_probability + '%';
+            riskEl.className = `text-2xl font-bold leading-tight mt-0.5 ${st.text}`;
+
+            const mb = d.ai.model_breakdown;
+            document.getElementById('modelSplitVal').innerText = `RF: ${mb.random_forest}% | XGB: ${mb.xgboost}% | LSTM: ${mb.lstm}%`;
+            document.getElementById('rulVal').innerText = d.ai.rul_hours + ' hrs';
+
+            document.getElementById('valTemp').innerText = d.sensors.temperature.toFixed(2);
+            document.getElementById('featTemp').innerText = `Mean: ${d.engineered.temp_roll_mean}°C | RoC: ${d.engineered.temp_roc >= 0 ? '+' : ''}${d.engineered.temp_roc}`;
+            document.getElementById('valVib').innerText = d.sensors.vibration.toFixed(3);
+            document.getElementById('featVib').innerText = `Peak: ${d.engineered.vib_roll_max} mm/s`;
+            document.getElementById('valPress').innerText = d.sensors.pressure.toFixed(1);
+            document.getElementById('valRpm').innerText = Math.round(d.sensors.rpm);
+            document.getElementById('valVolt').innerText = d.sensors.voltage.toFixed(1);
+            document.getElementById('valHours').innerText = Math.round(d.sensors.op_hours);
+            document.getElementById('anomScore').innerText = `Anomaly Score: ${d.ai.anomaly_score}`;
+
+            const recCard = document.getElementById('recCard');
+            recCard.className = `glass p-5 rounded-xl border flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 transition-colors ${st.recBorder}`;
+            document.getElementById('recText').innerText = d.ai.recommendation;
+
+            const maintBtn = document.getElementById('maintBtn');
+            maintBtn.classList.toggle('hidden', d.status === 'HEALTHY');
+
+            const flagEl = document.getElementById('anomFlag');
+            flagEl.innerText = d.ai.is_anomaly ? 'ANOMALY DETECTED' : 'NORMAL';
+            flagEl.className = 'text-sm font-bold mt-1 ' + (d.ai.is_anomaly ? 'text-red-400' : 'text-emerald-400');
+
+            const now = new Date().toLocaleTimeString([], { hour12: false });
+            streamChart.data.labels.shift();
+            streamChart.data.labels.push(now);
+            streamChart.data.datasets[0].data.shift();
+            streamChart.data.datasets[0].data.push(d.sensors.temperature);
+            streamChart.data.datasets[1].data.shift();
+            streamChart.data.datasets[1].data.push(d.engineered.temp_roll_mean);
+            streamChart.data.datasets[2].data.shift();
+            streamChart.data.datasets[2].data.push(d.sensors.vibration);
+            streamChart.update();
+
+            const pt = { x: d.engineered.feature_x, y: d.engineered.feature_y };
+            const targetIdx = d.ai.is_anomaly ? 2 : 1;
+            scatterChart.data.datasets[targetIdx].data.push(pt);
+            if (scatterChart.data.datasets[targetIdx].data.length > 14) {
+                scatterChart.data.datasets[targetIdx].data.shift();
+            }
+            scatterChart.update();
+            if (d.triggered_alert && !document.getElementById('panel-alerts').classList.contains('hidden')) {
+                loadAlerts();
+            }
+        }
+
+        async function performMaintenance() {
+            const res = await fetch('/api/maintenance', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ machine_id: currentMachine })
+            });
+            if (!res.ok) return;
+            streamChart.data.labels = Array(20).fill('');
+            streamChart.data.datasets.forEach(ds => ds.data = Array(20).fill(null));
+            scatterChart.data.datasets[1].data = [];
+            scatterChart.data.datasets[2].data = [];
+            fetchTelemetry(true);
+        }
+
+        async function loadHistory() {
+            const res = await fetch(`/api/history?machine=${encodeURIComponent(currentMachine)}&limit=60`);
+            if (!res.ok) return;
+            const data = await res.json();
+            historyChart.data.labels = data.history.map(r => r.timestamp.split(' ')[1]);
+            historyChart.data.datasets[0].data = data.history.map(r => r.failure_probability);
+            historyChart.data.datasets[1].data = data.history.map(r => r.predicted_rul);
+            historyChart.data.datasets[2].data = data.history.map(r => r.temperature);
+            historyChart.update();
+        }
+
+        async function loadModelMetrics() {
+            const res = await fetch('/api/metrics');
+            if (!res.ok) return;
+            const m = await res.json();
+
+            document.getElementById('datasetMetaText').innerText =
+                `${m.dataset_source} • ${m.total_rows.toLocaleString()} rows • Train Units: ${m.train_machines} • Test Units: ${m.test_machines} • Failure Class Share: ${m.positive_class_pct}%`;
+
+            const topFeat = m.top_features[0];
+            document.getElementById('evalSummaryCards').innerHTML = `
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-xs text-slate-400">RUL Regression Error (Test Units)</div>
+                    <div class="text-xl font-bold text-sky-400 mt-1">MAE: ${m.rul_regression.mae_hours} hrs</div>
+                    <div class="text-xs text-slate-400 mt-1">RMSE: ${m.rul_regression.rmse_hours} hrs</div>
+                </div>
+                <div class="glass p-4 rounded-xl">
+                    <div class="text-xs text-slate-400">Isolation Forest Anomaly Detection</div>
+                    <div class="text-xl font-bold text-purple-400 mt-1">F1: ${m.isolation_forest.f1_score}%</div>
+                    <div class="text-xs text-slate-400 mt-1">Recall: ${m.isolation_forest.recall}% | Precision: ${m.isolation_forest.precision}%</div>
+                </div>
+                <div class="glass p-4 rounded-xl min-w-0">
+                    <div class="text-xs text-slate-400">Top Predictive Feature</div>
+                    <div class="text-lg font-bold text-emerald-400 mt-1 truncate" title="${topFeat.feature}">${formatFeatureName(topFeat.feature)}</div>
+                    <div class="text-xs text-slate-400 mt-1 truncate">
+                        <span class="font-mono text-slate-300">${topFeat.feature}</span> • ${topFeat.importance_pct}% importance
+                    </div>
+                </div>
+            `;
+
+            const tbody = document.getElementById('metricsTableBody');
+            tbody.innerHTML = m.classifiers.map(c => {
+                const cm = c.confusion_matrix;
+                return `
+                    <tr>
+                        <td class="py-2.5 px-3 font-semibold text-white">${c.model}</td>
+                        <td class="py-2.5 px-3 text-blue-300 font-semibold">${c.accuracy}%</td>
+                        <td class="py-2.5 px-3">${c.precision}%</td>
+                        <td class="py-2.5 px-3">${c.recall}%</td>
+                        <td class="py-2.5 px-3 text-emerald-300 font-semibold">${c.f1_score}%</td>
+                        <td class="py-2.5 px-3">${c.roc_auc}%</td>
+                        <td class="py-2.5 px-3 font-mono text-slate-300">[${cm[0][0]}, ${cm[0][1]} / ${cm[1][0]}, ${cm[1][1]}]</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function loadAlerts() {
+            const btn = document.getElementById('refreshAlertsBtn');
+            const statusEl = document.getElementById('alertsUpdatedAt');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = 'Refreshing...';
+            }
+            try {
+                const res = await fetch('/api/alerts?limit=50', { cache: 'no-store' });
+                if (!res.ok) return;
+                const data = await res.json();
+                const tbody = document.getElementById('alertsTableBody');
+                if (!data.alerts.length) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="py-4 px-3 text-slate-400">No warning or critical alerts logged yet.</td></tr>';
+                } else {
+                    tbody.innerHTML = data.alerts.map(a => {
+                        const isCrit = a.severity === 'CRITICAL';
+                        const sevBadge = isCrit
+                            ? '<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-500/20 text-red-400 border border-red-500/30">CRITICAL</span>'
+                            : '<span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">WARNING</span>';
+                        const nameColor = isCrit ? 'text-red-400' : 'text-amber-300';
+                        return `
+                            <tr>
+                                <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">${a.timestamp}</td>
+                                <td class="py-2.5 px-3">${sevBadge}</td>
+                                <td class="py-2.5 px-3 font-semibold ${nameColor}">${a.machine_name}</td>
+                                <td class="py-2.5 px-3 font-bold text-white">${a.failure_probability}%</td>
+                                <td class="py-2.5 px-3 whitespace-nowrap">${a.predicted_rul} hrs</td>
+                                <td class="py-2.5 px-3">
+                                    <span class="px-2 py-0.5 rounded text-[11px] font-medium ${a.email_sent ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'}">
+                                        ${a.email_sent ? 'Email Sent' : 'Logged'}
+                                    </span>
+                                </td>
+                                <td class="py-2.5 px-3 text-slate-300">${a.message}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                }
+                if (statusEl) {
+                    const now = new Date().toLocaleTimeString([], { hour12: false });
+                    statusEl.innerText = `Updated ${now} (${data.count})`;
+                }
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = 'Refresh Alerts';
+                }
+            }
+        }
+
+        async function sendTestHardwarePacket() {
+            const feedback = document.getElementById('ingestFeedback');
+            const res = await fetch('/api/ingest', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    machine_id: currentMachine,
+                    temperature: 71.2,
+                    vibration: 0.78,
+                    pressure: 118.4,
+                    rpm: 3290,
+                    voltage: 227.5,
+                    op_hours: 1850.5
+                })
+            });
+            const data = await res.json();
+            feedback.classList.remove('hidden');
+            if (res.ok) {
+                const r = data.result;
+                feedback.innerText = `Ingested hardware reading for ${r.machine_id}: Status ${r.status}, Risk ${r.ai.failure_probability}%, Predicted RUL ${r.ai.rul_hours}h.`;
+                fetchTelemetry(true);
+                loadAlerts();
+            } else {
+                feedback.innerText = `Ingest failed: ${data.error || 'Unknown error'}`;
+            }
+        }
+
+        setInterval(() => fetchTelemetry(false), 1200);
+        fetchTelemetry(true);
+        loadModelMetrics();
+    </script>
+</body>
+</html>
