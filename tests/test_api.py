@@ -20,6 +20,8 @@ def test_telemetry_endpoint(client):
     data = res.get_json()
     assert "active" in data
     assert "overview" in data
+    assert "recent_stream" in data
+    assert len(data["recent_stream"]) == 20
     assert len(data["overview"]) >= 6
     for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
         assert mid in data["overview"]

@@ -1,4 +1,13 @@
-# PredicOps AI — Complete Phase 2 Platform (Windows / PyCharm Ready)
+---
+title: PredicOps AI
+emoji: 🏭
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+---
+
+# PredicOps AI — Industrial Predictive Maintenance Platform
 
 Real-time Industrial IoT Predictive Maintenance system combining sliding-window feature engineering, supervised failure classification (**Random Forest**, **XGBoost**, and **PyTorch LSTM**), trained **Remaining Useful Life (RUL)** regression, unsupervised **Isolation Forest** anomaly detection, **SQLite** telemetry history, **SMTP cooldown alerts**, and a **hardware-ready `POST /api/ingest` API**.
 

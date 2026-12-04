@@ -22,7 +22,7 @@
     <aside class="w-80 glass flex flex-col p-5 z-10 shrink-0 border-r border-slate-800/80">
         <div class="border-b border-slate-800 pb-4 mb-4">
             <div class="flex items-center justify-between gap-2">
-                <h1 class="text-xl font-bold tracking-tight text-blue-400">PredicOps AI</h1>
+                <h1 class="text-xl font-bold tracking-tight text-blue-400">IDM AI</h1>
                 <span id="liveIndicator" class="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-semibold uppercase tracking-wider">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                     Live
@@ -485,10 +485,6 @@
 
         function switchMachine(mId) {
             currentMachine = mId;
-            streamChart.data.labels = Array(20).fill('');
-            streamChart.data.datasets.forEach(ds => ds.data = Array(20).fill(null));
-            scatterChart.data.datasets[1].data = [];
-            scatterChart.data.datasets[2].data = [];
             fetchTelemetry(true);
             if (!document.getElementById('panel-history').classList.contains('hidden')) {
                 loadHistory();
@@ -564,24 +560,38 @@
             flagEl.innerText = d.ai.is_anomaly ? 'ANOMALY DETECTED' : 'NORMAL';
             flagEl.className = 'text-sm font-bold mt-1 ' + (d.ai.is_anomaly ? 'text-red-400' : 'text-emerald-400');
 
-            const now = new Date().toLocaleTimeString([], { hour12: false });
-            streamChart.data.labels.shift();
-            streamChart.data.labels.push(now);
-            streamChart.data.datasets[0].data.shift();
-            streamChart.data.datasets[0].data.push(d.sensors.temperature);
-            streamChart.data.datasets[1].data.shift();
-            streamChart.data.datasets[1].data.push(d.engineered.temp_roll_mean);
-            streamChart.data.datasets[2].data.shift();
-            streamChart.data.datasets[2].data.push(d.sensors.vibration);
-            streamChart.update();
+            if (Array.isArray(payload.recent_stream) && payload.recent_stream.length) {
+                const stream = payload.recent_stream;
+                const padCount = Math.max(0, 20 - stream.length);
+                streamChart.data.labels = [
+                    ...Array(padCount).fill(''),
+                    ...stream.map(p => p.label)
+                ];
+                streamChart.data.datasets[0].data = [
+                    ...Array(padCount).fill(null),
+                    ...stream.map(p => p.temperature)
+                ];
+                streamChart.data.datasets[1].data = [
+                    ...Array(padCount).fill(null),
+                    ...stream.map(p => p.temp_roll_mean)
+                ];
+                streamChart.data.datasets[2].data = [
+                    ...Array(padCount).fill(null),
+                    ...stream.map(p => p.vibration)
+                ];
+                streamChart.update();
 
-            const pt = { x: d.engineered.feature_x, y: d.engineered.feature_y };
-            const targetIdx = d.ai.is_anomaly ? 2 : 1;
-            scatterChart.data.datasets[targetIdx].data.push(pt);
-            if (scatterChart.data.datasets[targetIdx].data.length > 14) {
-                scatterChart.data.datasets[targetIdx].data.shift();
+                const normalPts = [];
+                const anomPts = [];
+                stream.slice(-14).forEach(p => {
+                    const pt = { x: p.temperature, y: p.vibration };
+                    if (p.is_anomaly) anomPts.push(pt);
+                    else normalPts.push(pt);
+                });
+                scatterChart.data.datasets[1].data = normalPts;
+                scatterChart.data.datasets[2].data = anomPts;
+                scatterChart.update();
             }
-            scatterChart.update();
             if (d.triggered_alert && !document.getElementById('panel-alerts').classList.contains('hidden')) {
                 loadAlerts();
             }
@@ -594,10 +604,6 @@
                 body: JSON.stringify({ machine_id: currentMachine })
             });
             if (!res.ok) return;
-            streamChart.data.labels = Array(20).fill('');
-            streamChart.data.datasets.forEach(ds => ds.data = Array(20).fill(null));
-            scatterChart.data.datasets[1].data = [];
-            scatterChart.data.datasets[2].data = [];
             fetchTelemetry(true);
         }
 

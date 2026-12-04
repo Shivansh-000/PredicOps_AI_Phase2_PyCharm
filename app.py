@@ -1,6 +1,7 @@
 import json
 import os
 from collections import deque
+from datetime import datetime, timedelta, timezone
 import joblib
 import numpy as np
 import pandas as pd
@@ -55,8 +56,10 @@ alert_manager = AlertManager(db=db, cooldown_seconds=300)
 
 raw_buffers = {}
 scaled_seq_buffers = {}
+stream_history_buffers = {}
 machine_status_rank = {}
 
+IST = timezone(timedelta(hours=5, minutes=30))
 STATUS_RANK = {"HEALTHY": 0, "WARNING": 1, "CRITICAL": 2}
 RANK_TO_STATUS = {0: "HEALTHY", 1: "WARNING", 2: "CRITICAL"}
 
@@ -156,14 +159,26 @@ def _ensure_buffers(machine_id):
 
     raw_buffers[machine_id] = deque(maxlen=WINDOW_SIZE)
     scaled_seq_buffers[machine_id] = deque(maxlen=WINDOW_SIZE)
+    stream_history_buffers[machine_id] = deque(maxlen=WINDOW_SIZE)
 
     warmup = data_source.get_warmup_readings(machine_id, count=WINDOW_SIZE - 1)
-    for r in warmup:
+    now_dt = datetime.now(IST)
+    total = len(warmup)
+    for idx, r in enumerate(warmup):
         raw_buffers[machine_id].append(r)
-        feat_vec, _ = compute_live_features(raw_buffers[machine_id])
+        feat_vec, feat_dict = compute_live_features(raw_buffers[machine_id])
         X_df = pd.DataFrame([feat_vec], columns=FEATURE_COLUMNS)
         X_scaled = feature_scaler.transform(X_df)
         scaled_seq_buffers[machine_id].append(X_scaled[0])
+        is_anom = int(iso_forest.predict(X_scaled)[0]) == -1
+        tick_ts = (now_dt - timedelta(seconds=(total - idx) * 2)).strftime("%H:%M:%S")
+        stream_history_buffers[machine_id].append({
+            "label": tick_ts,
+            "temperature": round(float(r["temperature"]), 2),
+            "temp_roll_mean": round(float(feat_dict["temperature_roll_mean"]), 2),
+            "vibration": round(float(r["vibration"]), 3),
+            "is_anomaly": is_anom,
+        })
 
 
 def process_reading(machine_id, machine_name, reading, source_type="simulator"):
@@ -246,6 +261,13 @@ def process_reading(machine_id, machine_name, reading, source_type="simulator"):
     }
 
     db.insert_telemetry(payload, source_type=source_type)
+    stream_history_buffers[machine_id].append({
+        "label": datetime.now(IST).strftime("%H:%M:%S"),
+        "temperature": round(float(reading["temperature"]), 2),
+        "temp_roll_mean": round(float(feat_dict["temperature_roll_mean"]), 2),
+        "vibration": round(float(reading["vibration"]), 3),
+        "is_anomaly": is_anomaly,
+    })
     triggered_alert = alert_manager.evaluate_and_notify(payload)
     payload["triggered_alert"] = triggered_alert
     return payload
@@ -270,6 +292,7 @@ def api_telemetry():
 
     return jsonify({
         "active": results[selected],
+        "recent_stream": list(stream_history_buffers.get(selected, [])),
         "baseline_points": data_source.baseline_points,
         "overview": {
             m_id: {
@@ -318,6 +341,7 @@ def api_maintenance():
     data_source.perform_maintenance(machine_id)
     raw_buffers.pop(machine_id, None)
     scaled_seq_buffers.pop(machine_id, None)
+    stream_history_buffers.pop(machine_id, None)
     machine_status_rank[machine_id] = 0
 
     m_name, reading, src_type = data_source.get_reading(machine_id)
@@ -355,7 +379,8 @@ def serve_plot(filename):
 
 
 if __name__ == "__main__":
+    port = int(os.environ.get("PORT", "5000"))
     print("\n=======================================================")
-    print(" PredicOps AI Running at: http://127.0.0.1:5000")
+    print(f" PredicOps AI Running at: http://127.0.0.1:{port}")
     print("=======================================================\n")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False)
